@@ -1,7 +1,11 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { connection } from "next/server";
 
 export async function createClient() {
+  // Supabase reads the clock while loading a session. With cacheComponents,
+  // that is only allowed once there is a real request to render for.
+  await connection();
   const cookieStore = await cookies();
 
   return createServerClient(
