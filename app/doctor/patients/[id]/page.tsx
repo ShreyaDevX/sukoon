@@ -5,8 +5,12 @@ import { notFound } from "next/navigation";
 import { TrendChart, type TrendPoint } from "@/components/doctor/trend-chart";
 import { HomeFallback } from "@/components/profile-home";
 import { requireRole } from "@/lib/auth";
-import { addDays, todayInAppTz } from "@/lib/dates";
-import { PHQ9_GUIDES } from "@/lib/phq9";
+import { addDays, dayInAppTz, startOfDay, todayInAppTz } from "@/lib/dates";
+import {
+  QUESTIONNAIRES,
+  SCORE_CHARTS,
+  type QuestionnaireType,
+} from "@/lib/questionnaires";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Patient · Sukoon" };
@@ -41,7 +45,7 @@ async function PatientDetail({ params }: { params: Promise<{ id: string }> }) {
   const to = todayInAppTz();
   const from = addDays(to, -(DAYS - 1));
 
-  const [checkins, phq9] = await Promise.all([
+  const [checkins, questionnaires] = await Promise.all([
     supabase
       .from("daily_checkins")
       .select("checkin_date, mood, sleep_hours")
@@ -49,12 +53,11 @@ async function PatientDetail({ params }: { params: Promise<{ id: string }> }) {
       .gte("checkin_date", from)
       .lte("checkin_date", to),
     supabase
-      .from("phq9_assessments")
-      .select("taken_on, total, item9")
+      .from("questionnaires")
+      .select("type, completed_at, total_score, item9_flag, answers")
       .eq("patient_id", id)
-      .gte("taken_on", from)
-      .lte("taken_on", to)
-      .order("taken_on"),
+      .not("completed_at", "is", null)
+      .order("completed_at"),
   ]);
 
   // One slot per day, so a missed check-in shows as a gap.
@@ -68,13 +71,14 @@ async function PatientDetail({ params }: { params: Promise<{ id: string }> }) {
     date,
     value: byDate.has(date) ? Number(byDate.get(date)!.sleep_hours) : null,
   }));
-  const scores: TrendPoint[] = (phq9.data ?? []).map((a) => ({
-    date: a.taken_on,
-    value: a.total,
-  }));
+  // All completed results are fetched so an empty chart can tell "never" from
+  // "not lately"; only the last 90 days are plotted.
+  const completed = questionnaires.data ?? [];
+  const since = Date.parse(startOfDay(from));
+  const recent = completed.filter((q) => Date.parse(q.completed_at) >= since);
 
   // Fixed rule, never AI: any PHQ-9 item 9 above 0 is flagged.
-  const flagged = phq9.data?.findLast((a) => a.item9 > 0);
+  const flagged = recent.findLast((q) => q.item9_flag);
   const maxSleep = Math.max(12, ...sleep.map((p) => Math.ceil(p.value ?? 0)));
   const sleepTop = Math.ceil(maxSleep / 4) * 4;
 
@@ -97,14 +101,15 @@ async function PatientDetail({ params }: { params: Promise<{ id: string }> }) {
         >
           <span aria-hidden>⚠ </span>
           <strong>PHQ-9 item 9 flag:</strong> thoughts of self-harm scored{" "}
-          {flagged.item9} of 3 on {flagged.taken_on}.
+          {flagged.answers[8]} of 3 on {dayInAppTz(flagged.completed_at)}.
         </p>
       )}
 
-      {(checkins.error || phq9.error) && (
+      {(checkins.error || questionnaires.error) && (
         <p className="rounded-2xl bg-primary/10 px-4 py-3 text-sm">
           Some data couldn&apos;t be loaded, so these charts may be incomplete.
-          {phq9.error && " PHQ-9 results and the item 9 flag are unavailable."}
+          {questionnaires.error &&
+            " Questionnaire results and the item 9 flag are unavailable."}
         </p>
       )}
 
@@ -127,18 +132,36 @@ async function PatientDetail({ params }: { params: Promise<{ id: string }> }) {
         yTicks={Array.from({ length: sleepTop / 4 + 1 }, (_, i) => i * 4)}
         unit=" h"
       />
-      {!phq9.error && (
-        <TrendChart
-          title="PHQ-9"
-          description="Total score, 0 to 27. Higher means more severe symptoms."
-          data={scores}
-          from={from}
-          to={to}
-          yDomain={[0, 27]}
-          yTicks={[0, 5, 10, 15, 20, 27]}
-          guides={PHQ9_GUIDES}
-        />
-      )}
+      {!questionnaires.error &&
+        (Object.keys(SCORE_CHARTS) as QuestionnaireType[]).map((type) => {
+          const { max, bands } = SCORE_CHARTS[type];
+          const { name } = QUESTIONNAIRES[type];
+          return (
+            <TrendChart
+              key={type}
+              title={name}
+              description={`Total score, 0 to ${max}. Higher means more severe symptoms.`}
+              data={recent
+                .filter((q) => q.type === type)
+                .map((q) => ({
+                  date: dayInAppTz(q.completed_at),
+                  at: q.completed_at,
+                  value: q.total_score,
+                }))}
+              from={from}
+              to={to}
+              yDomain={[0, max]}
+              yTicks={[...bands.map((b) => b.min), max]}
+              bands={bands}
+              labelLatest
+              emptyText={
+                completed.some((q) => q.type === type)
+                  ? `No ${name} completed in the last ${DAYS} days.`
+                  : "No questionnaires completed yet"
+              }
+            />
+          );
+        })}
     </main>
   );
 }

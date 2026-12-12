@@ -7,6 +7,7 @@
 // DEMO_PASSWORD. The service-role key bypasses RLS, so this runs only from
 // your machine, never in the app.
 
+import { createHash } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { addDays, todayInAppTz } from "../lib/dates.ts";
 import { DEMO_DOCTOR, DEMO_PATIENTS } from "../lib/demo.ts";
@@ -116,32 +117,55 @@ async function seedCheckins(patientId: string, index: number) {
   if (error) throw error;
 }
 
-/** Fortnightly PHQ-9 answers, oldest first. */
-const PHQ9_HISTORY = [
-  ["222222210", "222221110", "221211110", "211111100", "111110100", "111100000"],
-  ["111111100", "211111100", "111110100", "111111000", "111110100", "111111000"],
-  // Item 9 (last digit) goes above 0 here, to demonstrate the doctor's flag.
-  ["100100000", "110100000", "111110000", "211111000", "221211100", "222211111"],
+// Answers every 2 weeks for about 3 months, oldest first, slowly improving.
+// One row per patient: [PHQ-9 (9 digits), GAD-7 (7 digits)].
+const QUESTIONNAIRE_HISTORY = [
+  {
+    PHQ9: ["222222220", "222222110", "222211110", "221211100", "211111100", "111111000", "111100000"],
+    GAD7: ["3222222", "2222221", "2222111", "2211111", "2111110", "1111100", "1110000"],
+  },
+  {
+    PHQ9: ["222111110", "221111110", "211111100", "111111100", "111110000", "111100000", "110100000"],
+    GAD7: ["2221111", "2211111", "2111111", "1111110", "1111100", "1110000", "1100000"],
+  },
+  {
+    // Question 9 (last digit) starts above 0, to demonstrate the doctor's flag.
+    PHQ9: ["333222221", "332222221", "322222111", "222221111", "222211110", "221111100", "211111000"],
+    GAD7: ["3332222", "3322221", "3222211", "2222111", "2221110", "2111110", "1111100"],
+  },
 ];
 
-async function seedPhq9(patientId: string, index: number) {
-  // Dates move with "today", so only seed a patient who has no results yet.
-  const { count, error: countError } = await supabase
-    .from("phq9_assessments")
-    .select("id", { count: "exact", head: true })
-    .eq("patient_id", patientId);
-  if (countError) throw countError;
-  if (count) return;
+/** A stable id for each seeded questionnaire, so re-running adds nothing. */
+function seedId(key: string) {
+  const h = createHash("sha256").update(key).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
 
+async function seedQuestionnaires(
+  patientId: string,
+  doctorId: string,
+  index: number,
+) {
   const today = todayInAppTz();
-  const answers = PHQ9_HISTORY[index];
-  const { error } = await supabase.from("phq9_assessments").insert(
-    answers.map((digits, i) => ({
-      patient_id: patientId,
-      taken_on: addDays(today, -14 * (answers.length - 1 - i) - 1),
-      answers: [...digits].map(Number),
-    })),
+  const rows = Object.entries(QUESTIONNAIRE_HISTORY[index]).flatMap(
+    ([type, history]) =>
+      history.map((digits, i) => {
+        const day = addDays(today, -14 * (history.length - 1 - i) - 1);
+        return {
+          id: seedId(`${patientId}:${type}:${i}`),
+          patient_id: patientId,
+          type,
+          assigned_by: doctorId,
+          assigned_at: `${addDays(day, -1)}T09:00:00+05:30`,
+          completed_at: `${day}T10:00:00+05:30`,
+          // The database works out score, severity and the item 9 flag.
+          answers: [...digits].map(Number),
+        };
+      }),
   );
+  const { error } = await supabase
+    .from("questionnaires")
+    .upsert(rows, { onConflict: "id", ignoreDuplicates: true });
   if (error) throw error;
 }
 
@@ -163,9 +187,9 @@ async function main() {
 
   for (const [index, id] of patientIds.entries()) {
     await seedCheckins(id, index);
-    await seedPhq9(id, index);
+    await seedQuestionnaires(id, doctorId, index);
   }
-  console.log("  history check-ins and PHQ-9 results");
+  console.log("  history check-ins, PHQ-9 and GAD-7 results");
 
   console.log("Done.");
 }

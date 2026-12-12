@@ -4,7 +4,7 @@ import Link from "next/link";
 import { logout } from "@/app/actions/auth";
 import { HomeFallback } from "@/components/profile-home";
 import { requireRole } from "@/lib/auth";
-import { addDays, todayInAppTz } from "@/lib/dates";
+import { addDays, startOfDay, todayInAppTz } from "@/lib/dates";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Dashboard · Sukoon" };
@@ -35,10 +35,10 @@ async function PatientList() {
       .gte("checkin_date", since)
       .order("checkin_date", { ascending: false }),
     supabase
-      .from("phq9_assessments")
+      .from("questionnaires")
       .select("patient_id")
-      .gt("item9", 0)
-      .gte("taken_on", since),
+      .eq("item9_flag", true)
+      .gte("completed_at", startOfDay(since)),
   ]);
 
   const lastCheckin = new Map<string, string>();

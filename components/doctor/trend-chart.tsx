@@ -2,18 +2,22 @@
 
 import {
   CartesianGrid,
+  LabelList,
   Line,
   LineChart,
-  ReferenceLine,
+  ReferenceArea,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
 
-export type TrendPoint = { date: string; value: number | null };
+/** `at` places a point at its exact time; otherwise it sits on its date. */
+export type TrendPoint = { date: string; value: number | null; at?: string };
 
 const toTime = (date: string) => Date.parse(`${date}T00:00:00Z`);
+// The axis is labelled in UTC, so shift real instants to India time first.
+const IST_OFFSET = 5.5 * 60 * 60 * 1000;
 const shortDate = (time: number) =>
   new Date(time).toLocaleDateString("en-IN", {
     day: "numeric",
@@ -31,7 +35,9 @@ export function TrendChart({
   yDomain,
   yTicks,
   unit = "",
-  guides = [],
+  bands = [],
+  labelLatest = false,
+  emptyText = "Nothing recorded in this period.",
 }: {
   title: string;
   description: string;
@@ -41,9 +47,17 @@ export function TrendChart({
   yDomain: [number, number];
   yTicks: number[];
   unit?: string;
-  guides?: { y: number; label: string }[];
+  /** Shaded ranges behind the line, lowest first. */
+  bands?: { min: number; label: string }[];
+  /** Print the newest value beside its point. */
+  labelLatest?: boolean;
+  emptyText?: string;
 }) {
-  const points = data.map((p) => ({ time: toTime(p.date), value: p.value }));
+  const points = data.map((p) => ({
+    time: p.at ? Date.parse(p.at) + IST_OFFSET : toTime(p.date),
+    value: p.value,
+  }));
+  const day = 24 * 60 * 60 * 1000;
   const recorded = data.filter((p) => p.value !== null);
   const week = 7 * 24 * 60 * 60 * 1000;
   const xTicks: number[] = [];
@@ -56,7 +70,7 @@ export function TrendChart({
 
       {recorded.length === 0 ? (
         <p className="py-10 text-center text-sm text-muted">
-          Nothing recorded in this period.
+          {emptyText}
         </p>
       ) : (
         <>
@@ -76,7 +90,8 @@ export function TrendChart({
                 <XAxis
                   dataKey="time"
                   type="number"
-                  domain={[toTime(from), toTime(to)]}
+                  // Runs past the last day so its dot sits inside the bands.
+                  domain={[toTime(from), toTime(to) + 2 * day]}
                   ticks={xTicks}
                   tickFormatter={shortDate}
                   tick={{ fill: "var(--muted)", fontSize: 12 }}
@@ -90,15 +105,17 @@ export function TrendChart({
                   tickLine={false}
                   axisLine={false}
                 />
-                {guides.map((g) => (
-                  <ReferenceLine
-                    key={g.y}
-                    y={g.y}
-                    stroke="var(--muted)"
-                    strokeDasharray="3 4"
-                    strokeOpacity={0.6}
+                {bands.map((band, i) => (
+                  <ReferenceArea
+                    key={band.min}
+                    y1={band.min}
+                    y2={bands[i + 1]?.min ?? yDomain[1]}
+                    // One hue, darker as severity rises.
+                    fill="var(--primary)"
+                    fillOpacity={0.04 + i * 0.06}
+                    stroke="none"
                     label={{
-                      value: g.label,
+                      value: band.label,
                       position: "right",
                       fill: "var(--muted)",
                       fontSize: 11,
@@ -131,7 +148,27 @@ export function TrendChart({
                   dot={{ r: recorded.length > 40 ? 2 : 4, fill: "var(--primary)" }}
                   activeDot={{ r: 6, stroke: "var(--background)", strokeWidth: 2 }}
                   isAnimationActive={false}
-                />
+                >
+                  {labelLatest && (
+                    <LabelList
+                      dataKey="value"
+                      content={({ x, y, value, index }) =>
+                        index === points.length - 1 ? (
+                          <text
+                            x={Number(x)}
+                            y={Number(y) - 10}
+                            textAnchor="middle"
+                            fill="var(--foreground)"
+                            fontSize={13}
+                            fontWeight={600}
+                          >
+                            {value}
+                          </text>
+                        ) : null
+                      }
+                    />
+                  )}
+                </Line>
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -147,8 +184,8 @@ export function TrendChart({
                   </tr>
                 </thead>
                 <tbody>
-                  {recorded.toReversed().map((p) => (
-                    <tr key={p.date} className="border-t border-primary/10">
+                  {recorded.toReversed().map((p, i) => (
+                    <tr key={`${p.date}-${i}`} className="border-t border-primary/10">
                       <td className="py-1">{shortDate(toTime(p.date))}</td>
                       <td className="py-1">
                         {p.value}
