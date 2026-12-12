@@ -27,7 +27,7 @@ Recharts, Serwist (PWA), web-push, deployed on Vercel. n8n for reminders.
 
 ### Current phase
 
-Phase 0: PWA shell
+Phase 1: Supabase auth + roles (profiles, care_links, RLS, login, redirects, demo accounts)
 
 ## Commands
 

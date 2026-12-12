@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 export default function Home() {
   return (
     <main className="mx-auto flex w-full max-w-sm flex-1 flex-col px-6 py-10 text-center">
@@ -11,20 +13,19 @@ export default function Home() {
           </p>
         </div>
 
-        {/* Placeholders until sign-in exists. */}
         <div className="flex w-full flex-col gap-3">
-          <button
-            type="button"
-            className="h-14 rounded-full bg-primary font-medium text-on-primary transition-opacity hover:opacity-90"
+          <Link
+            href="/login"
+            className="flex h-14 items-center justify-center rounded-full bg-primary font-medium text-on-primary transition-opacity hover:opacity-90"
           >
             I&apos;m a patient
-          </button>
-          <button
-            type="button"
-            className="h-14 rounded-full border border-primary font-medium text-primary transition-colors hover:bg-primary/10"
+          </Link>
+          <Link
+            href="/login"
+            className="flex h-14 items-center justify-center rounded-full border border-primary font-medium text-primary transition-colors hover:bg-primary/10"
           >
             I&apos;m a psychiatrist
-          </button>
+          </Link>
         </div>
       </div>
 
