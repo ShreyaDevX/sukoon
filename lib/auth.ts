@@ -21,5 +21,9 @@ export async function requireRole(expected: Role) {
   if (!profile || !isRole(profile.role)) redirect("/login");
   if (profile.role !== expected) redirect(homeFor(profile.role));
 
-  return { fullName: profile.full_name as string | null, role: profile.role };
+  return {
+    userId: user.id,
+    fullName: profile.full_name as string | null,
+    role: profile.role,
+  };
 }

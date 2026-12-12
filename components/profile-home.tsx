@@ -7,9 +7,11 @@ import { CrisisLine } from "@/components/crisis-line";
 export async function ProfileHome({
   role,
   blurb,
+  children,
 }: {
   role: Role;
   blurb: string;
+  children?: React.ReactNode;
 }) {
   const { fullName } = await requireRole(role);
 
@@ -26,6 +28,7 @@ export async function ProfileHome({
           </h1>
           <p className="text-muted">{blurb}</p>
         </div>
+        {children}
         <form action={logout}>
           <button
             type="submit"

@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
+import { CheckinCard } from "@/components/checkin-card";
 import { HomeFallback, ProfileHome } from "@/components/profile-home";
 
 export const metadata: Metadata = { title: "Home · Sukoon" };
@@ -9,8 +10,10 @@ export default function PatientPage() {
     <Suspense fallback={<HomeFallback />}>
       <ProfileHome
         role="patient"
-        blurb="Your daily check-ins will live here soon."
-      />
+        blurb="How are you feeling today?"
+      >
+        <CheckinCard />
+      </ProfileHome>
     </Suspense>
   );
 }
