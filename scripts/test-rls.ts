@@ -1,0 +1,133 @@
+// Checks Row Level Security from the point of view of real signed-in users.
+// Read-only. Uses the public anon key (never the service role), so what you
+// see here is exactly what a browser could do.
+//
+//   npm run test:rls       (run `npm run seed` first)
+//
+// Needs in .env.local: NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY,
+// DEMO_PASSWORD.
+
+import { createClient } from "@supabase/supabase-js";
+import { DEMO_DOCTOR, DEMO_PATIENTS } from "../lib/demo.ts";
+
+function requireEnv(name: string) {
+  const value = process.env[name];
+  if (!value) {
+    console.error(`Missing ${name}. Add it to .env.local and try again.`);
+    process.exit(1);
+  }
+  return value;
+}
+
+const url = requireEnv("NEXT_PUBLIC_SUPABASE_URL");
+const anonKey = requireEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY");
+const password = requireEnv("DEMO_PASSWORD");
+
+async function signIn(email: string) {
+  const client = createClient(url, anonKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+  const { data, error } = await client.auth.signInWithPassword({
+    email,
+    password,
+  });
+  if (error || !data.user) {
+    throw new Error(
+      `Could not sign in as ${email} (${error?.message}). Did you run "npm run seed"?`,
+    );
+  }
+  return { client, id: data.user.id };
+}
+
+let failures = 0;
+function check(name: string, passed: boolean, detail = "") {
+  if (!passed) failures++;
+  console.log(`${passed ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`);
+}
+
+async function main() {
+  const [patient1, patient2, patient3] = DEMO_PATIENTS;
+
+  const p1 = await signIn(patient1.email);
+  const p2 = await signIn(patient2.email);
+  const p3 = await signIn(patient3.email);
+  const doctor = await signIn(DEMO_DOCTOR.email);
+
+  console.log(`\nAs ${patient1.fullName} (patient)`);
+
+  {
+    const { data, error } = await p1.client
+      .from("profiles")
+      .select("id")
+      .eq("id", p1.id);
+    check(
+      "can read their own profile",
+      !error && data?.length === 1,
+      error?.message ?? `${data?.length} row(s)`,
+    );
+  }
+  {
+    // RLS hides the row rather than raising an error, so "blocked" = 0 rows.
+    const { data, error } = await p1.client
+      .from("profiles")
+      .select("id, full_name")
+      .eq("id", p2.id);
+    check(
+      `cannot read ${patient2.fullName}'s profile`,
+      !error && data?.length === 0,
+      error?.message ?? `${data?.length} row(s) returned`,
+    );
+  }
+  {
+    const { data, error } = await p1.client.from("profiles").select("id");
+    const ids = new Set(data?.map((r) => r.id));
+    const expected = new Set([p1.id, doctor.id]);
+    check(
+      "sees only themselves and their psychiatrist",
+      !error &&
+        ids.size === expected.size &&
+        [...expected].every((id) => ids.has(id)),
+      error?.message ?? `${data?.length} profile(s) visible`,
+    );
+  }
+
+  console.log(`\nAs ${DEMO_DOCTOR.fullName} (psychiatrist)`);
+
+  for (const [patient, { id }] of [
+    [patient1, p1],
+    [patient2, p2],
+    [patient3, p3],
+  ] as const) {
+    const { data, error } = await doctor.client
+      .from("profiles")
+      .select("id, full_name")
+      .eq("id", id);
+    check(
+      `can read linked patient ${patient.fullName}`,
+      !error && data?.length === 1 && data[0].full_name === patient.fullName,
+      error?.message ?? `${data?.length} row(s)`,
+    );
+  }
+  {
+    const { data, error } = await doctor.client
+      .from("care_links")
+      .select("patient_id");
+    check(
+      "can see their 3 care links",
+      !error && data?.length === 3,
+      error?.message ?? `${data?.length} link(s)`,
+    );
+  }
+
+  console.log(
+    failures === 0
+      ? "\nAll checks passed."
+      : `\n${failures} check(s) FAILED.`,
+  );
+  process.exit(failures === 0 ? 0 : 1);
+}
+
+main().catch((error) => {
+  console.error("Test run failed:", error.message ?? error);
+  process.exit(1);
+});
