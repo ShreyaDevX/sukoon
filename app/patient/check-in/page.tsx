@@ -29,6 +29,16 @@ async function CheckInContent() {
     .eq("checkin_date", todayInAppTz())
     .maybeSingle();
 
+  const initial = today
+    ? {
+        mood: String(today.mood),
+        anxiety: String(today.anxiety),
+        sleepHours: String(today.sleep_hours),
+        medicine: today.medicine_taken ? "yes" : "no",
+        note: today.note ?? "",
+      }
+    : {};
+
   return (
     <main className="mx-auto flex w-full max-w-sm flex-1 flex-col gap-8 px-6 py-8">
       <div className="space-y-2">
@@ -45,19 +55,13 @@ async function CheckInContent() {
         </p>
       </div>
 
+      {/* The key rebuilds the form when the saved values change. Next keeps
+          this page mounted between visits, and radio buttons that are already
+          mounted ignore a new defaultChecked. */}
       <CheckinForm
+        key={JSON.stringify(initial)}
         isUpdate={!!today}
-        initial={
-          today
-            ? {
-                mood: String(today.mood),
-                anxiety: String(today.anxiety),
-                sleepHours: String(today.sleep_hours),
-                medicine: today.medicine_taken ? "yes" : "no",
-                note: today.note ?? "",
-              }
-            : {}
-        }
+        initial={initial}
       />
 
       <CrisisLine />
