@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { DemoButtons } from "@/components/demo-buttons";
 
 export default function Home() {
   return (
@@ -27,6 +28,8 @@ export default function Home() {
             I&apos;m a psychiatrist
           </Link>
         </div>
+
+        <DemoButtons />
       </div>
 
       <p className="text-sm text-muted">

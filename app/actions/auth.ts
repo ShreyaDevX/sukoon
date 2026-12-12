@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { homeFor, isRole } from "@/lib/roles";
+import { DEMO_LOGIN_EMAIL } from "@/lib/demo";
 
 export type FormState = {
   error?: string;
@@ -87,6 +88,32 @@ export async function signup(
   }
 
   redirect("/patient");
+}
+
+/**
+ * One-click login for the fake demo accounts (created by `npm run seed`).
+ * The client only picks a role; the email and password stay on the server.
+ */
+export async function demoLogin(
+  _prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const role = formData.get("role");
+  const password = process.env.DEMO_PASSWORD;
+  if (!isRole(role) || !password) {
+    return { error: "The demo isn't set up yet. Please log in instead." };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase.auth.signInWithPassword({
+    email: DEMO_LOGIN_EMAIL[role],
+    password,
+  });
+  if (error) {
+    return { error: "The demo isn't available right now. Please log in instead." };
+  }
+
+  redirect(homeFor(role));
 }
 
 export async function logout() {
