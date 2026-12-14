@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { logout } from "@/app/actions/auth";
+import { AutoRefresh } from "@/components/auto-refresh";
 import { HomeFallback } from "@/components/profile-home";
 import { requireRole } from "@/lib/auth";
 import { addDays, startOfDay, todayInAppTz } from "@/lib/dates";
@@ -22,8 +23,9 @@ async function PatientList() {
   const supabase = await createClient();
   const since = addDays(todayInAppTz(), -89);
 
-  // RLS limits all three queries to this doctor's linked patients.
-  const [patients, checkins, flags] = await Promise.all([
+  // RLS limits these to this doctor's own code and linked patients.
+  const [invite, patients, checkins, flags] = await Promise.all([
+    supabase.from("invite_codes").select("code").maybeSingle(),
     supabase
       .from("profiles")
       .select("id, full_name")
@@ -67,6 +69,24 @@ async function PatientList() {
           </button>
         </form>
       </header>
+
+      <AutoRefresh />
+
+      <section className="rounded-2xl bg-primary/10 px-5 py-4">
+        <h2 className="text-sm text-muted">Your invite code</h2>
+        {invite.data ? (
+          <>
+            <p className="select-all font-mono text-2xl font-semibold tracking-wider">
+              {invite.data.code}
+            </p>
+            <p className="text-sm text-muted">
+              Give this to a patient so they can connect with you.
+            </p>
+          </>
+        ) : (
+          <p className="text-sm">Your code isn&apos;t available right now.</p>
+        )}
+      </section>
 
       {flags.error && (
         <p className="rounded-2xl bg-primary/10 px-4 py-3 text-sm">
