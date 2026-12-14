@@ -43,11 +43,11 @@ export async function updateSession(request: NextRequest) {
     },
   );
 
-  // getUser() validates the token with Supabase; getSession() would not.
-  // Don't run code between createServerClient and this call.
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // getClaims() checks the token's signature (locally, with the project's
+  // public key) and refreshes an expired session; getSession() alone would
+  // trust the cookie. Don't run code between createServerClient and this call.
+  const { data: auth } = await supabase.auth.getClaims();
+  const userId = auth?.claims.sub;
 
   const path = request.nextUrl.pathname;
   const area = areaOf(path);
@@ -62,7 +62,7 @@ export async function updateSession(request: NextRequest) {
     return redirect;
   }
 
-  if (!user) {
+  if (!userId) {
     return area ? redirectTo("/login") : response;
   }
 
@@ -72,7 +72,7 @@ export async function updateSession(request: NextRequest) {
   const { data: profile } = await supabase
     .from("profiles")
     .select("role")
-    .eq("id", user.id)
+    .eq("id", userId)
     .maybeSingle();
   const role = isRole(profile?.role) ? profile.role : null;
 

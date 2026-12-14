@@ -43,10 +43,19 @@ export async function ProfileHome({
   );
 }
 
+/** Page-shaped placeholder shown while the signed-in content streams in. */
 export function HomeFallback() {
+  const block = "rounded-3xl bg-primary/10";
   return (
-    <main className="flex flex-1 items-center justify-center px-6">
-      <p className="text-muted">One moment…</p>
+    <main
+      aria-busy="true"
+      className="mx-auto flex w-full max-w-sm flex-1 animate-pulse flex-col gap-6 px-6 py-10 motion-reduce:animate-none"
+    >
+      <span className="sr-only">Loading…</span>
+      <div className={`h-10 w-2/3 ${block}`} />
+      <div className={`h-24 ${block}`} />
+      <div className={`h-14 ${block}`} />
+      <div className={`h-40 ${block}`} />
     </main>
   );
 }

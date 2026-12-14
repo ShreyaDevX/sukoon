@@ -37,18 +37,16 @@ async function PatientDetail({ params }: { params: Promise<{ id: string }> }) {
   // RLS returns a row only if this patient is linked to the signed-in doctor.
   // A malformed id is an error with no row, so it also ends in "not found".
   const supabase = await createClient();
-  const { data: patient } = await supabase
-    .from("profiles")
-    .select("full_name")
-    .eq("id", id)
-    .eq("role", "patient")
-    .maybeSingle();
-  if (!patient) notFound();
-
   const to = todayInAppTz();
   const from = addDays(to, -(DAYS - 1));
 
-  const [checkins, questionnaires] = await Promise.all([
+  const [{ data: patient }, checkins, questionnaires] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select("full_name")
+      .eq("id", id)
+      .eq("role", "patient")
+      .maybeSingle(),
     supabase
       .from("daily_checkins")
       .select("checkin_date, mood, sleep_hours, anxiety, medicine_taken, note")
@@ -63,6 +61,7 @@ async function PatientDetail({ params }: { params: Promise<{ id: string }> }) {
       .not("completed_at", "is", null)
       .order("completed_at"),
   ]);
+  if (!patient) notFound();
 
   // One slot per day, so a missed check-in shows as a gap.
   const byDate = new Map(checkins.data?.map((c) => [c.checkin_date, c]));
