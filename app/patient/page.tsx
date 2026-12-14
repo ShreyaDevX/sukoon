@@ -16,7 +16,10 @@ export default function PatientPage() {
       >
         <CareTeam />
         <CheckinCard />
-        <PatientQuestionnaires />
+        {/* Its own boundary, so the rest of home doesn't wait for it. */}
+        <Suspense>
+          <PatientQuestionnaires />
+        </Suspense>
       </ProfileHome>
     </Suspense>
   );

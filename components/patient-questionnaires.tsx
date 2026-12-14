@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { assignDevQuestionnaire } from "@/app/actions/dev";
 import { formatDay } from "@/lib/dates";
 import { isQuestionnaireType, QUESTIONNAIRES } from "@/lib/questionnaires";
 import { createClient } from "@/lib/supabase/server";
@@ -7,6 +6,9 @@ import { createClient } from "@/lib/supabase/server";
 /** Waiting questionnaires, then the dates of completed ones. No scores. */
 export async function PatientQuestionnaires() {
   const supabase = await createClient();
+  // Create any 2-weekly repeat that has fallen due. A failure here must not
+  // hide the questionnaires already waiting, so the result is ignored.
+  await supabase.rpc("assign_due_questionnaires");
   const { data, error } = await supabase
     .from("questionnaires")
     .select("id, type, completed_at")
@@ -65,28 +67,6 @@ export async function PatientQuestionnaires() {
         </section>
       )}
 
-      {/* TEMPORARY: remove once psychiatrists can assign questionnaires. */}
-      {process.env.NODE_ENV === "development" && (
-        <form
-          action={assignDevQuestionnaire}
-          className="rounded-2xl border border-dashed border-muted p-4 text-center text-sm"
-        >
-          <p className="text-muted">Dev only: assign me a</p>
-          <div className="mt-2 flex gap-2">
-            {Object.entries(QUESTIONNAIRES).map(([type, q]) => (
-              <button
-                key={type}
-                type="submit"
-                name="type"
-                value={type}
-                className="h-11 flex-1 rounded-full border border-primary font-medium text-primary hover:bg-primary/10"
-              >
-                {q.name}
-              </button>
-            ))}
-          </div>
-        </form>
-      )}
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { CheckinHistory } from "@/components/doctor/checkin-history";
 import { LatestCheckin } from "@/components/doctor/latest-checkin";
+import { QuestionnairePanel } from "@/components/doctor/questionnaire-panel";
 import { TrendChart, type TrendPoint } from "@/components/doctor/trend-chart";
 import { HomeFallback } from "@/components/profile-home";
 import { requireRole } from "@/lib/auth";
@@ -40,7 +41,8 @@ async function PatientDetail({ params }: { params: Promise<{ id: string }> }) {
   const to = todayInAppTz();
   const from = addDays(to, -(DAYS - 1));
 
-  const [{ data: patient }, checkins, questionnaires] = await Promise.all([
+  const [{ data: patient }, checkins, { questionnaires, schedules }] =
+    await Promise.all([
     supabase
       .from("profiles")
       .select("full_name")
@@ -54,12 +56,23 @@ async function PatientDetail({ params }: { params: Promise<{ id: string }> }) {
       .gte("checkin_date", from)
       .lte("checkin_date", to)
       .order("checkin_date", { ascending: false }),
-    supabase
-      .from("questionnaires")
-      .select("type, completed_at, total_score, item9_flag, answers")
-      .eq("patient_id", id)
-      .not("completed_at", "is", null)
-      .order("completed_at"),
+    // Create any repeat that has fallen due first, so the lists include it.
+    supabase.rpc("assign_due_questionnaires").then(async () => {
+      const [questionnaires, schedules] = await Promise.all([
+        supabase
+          .from("questionnaires")
+          .select(
+            "id, type, assigned_at, completed_at, total_score, severity, item9_flag, answers",
+          )
+          .eq("patient_id", id),
+        supabase
+          .from("questionnaire_schedules")
+          .select("type, next_due")
+          .eq("patient_id", id)
+          .order("type"),
+      ]);
+      return { questionnaires, schedules };
+    }),
   ]);
   if (!patient) notFound();
 
@@ -76,7 +89,9 @@ async function PatientDetail({ params }: { params: Promise<{ id: string }> }) {
   }));
   // All completed results are fetched so an empty chart can tell "never" from
   // "not lately"; only the last 90 days are plotted.
-  const completed = questionnaires.data ?? [];
+  const completed = (questionnaires.data ?? [])
+    .filter((q) => q.completed_at)
+    .sort((a, b) => a.completed_at.localeCompare(b.completed_at));
   const since = Date.parse(startOfDay(from));
   const recent = completed.filter((q) => Date.parse(q.completed_at) >= since);
 
@@ -122,6 +137,13 @@ async function PatientDetail({ params }: { params: Promise<{ id: string }> }) {
             " Questionnaire results and the item 9 flag are unavailable."}
         </p>
       )}
+
+      <QuestionnairePanel
+        patientId={id}
+        rows={questionnaires.data ?? []}
+        schedules={schedules.data ?? []}
+        loadFailed={!!questionnaires.error}
+      />
 
       {!checkins.error && (
         <LatestCheckin checkin={checkins.data[0]} today={to} />
