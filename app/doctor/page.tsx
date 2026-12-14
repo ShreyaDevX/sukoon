@@ -21,7 +21,8 @@ export default function DoctorPage() {
 async function PatientList() {
   const { fullName } = await requireRole("psychiatrist");
   const supabase = await createClient();
-  const since = addDays(todayInAppTz(), -89);
+  const today = todayInAppTz();
+  const since = addDays(today, -89);
 
   // RLS limits these to this doctor's own code and linked patients.
   const [invite, patients, checkins, flags] = await Promise.all([
@@ -111,9 +112,11 @@ async function PatientList() {
                     {p.full_name || "Unnamed patient"}
                   </span>
                   <span className="text-sm text-muted">
-                    {lastCheckin.has(p.id)
-                      ? `Last check-in ${lastCheckin.get(p.id)}`
-                      : "No check-ins in 90 days"}
+                    {lastCheckin.get(p.id) === today
+                      ? "✓ Checked in today"
+                      : lastCheckin.has(p.id)
+                        ? `Last check-in ${lastCheckin.get(p.id)}`
+                        : "No check-ins in 90 days"}
                   </span>
                 </span>
                 {flagged.has(p.id) && (

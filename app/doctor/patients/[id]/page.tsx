@@ -2,6 +2,9 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { AutoRefresh } from "@/components/auto-refresh";
+import { CheckinHistory } from "@/components/doctor/checkin-history";
+import { LatestCheckin } from "@/components/doctor/latest-checkin";
 import { TrendChart, type TrendPoint } from "@/components/doctor/trend-chart";
 import { HomeFallback } from "@/components/profile-home";
 import { requireRole } from "@/lib/auth";
@@ -48,10 +51,11 @@ async function PatientDetail({ params }: { params: Promise<{ id: string }> }) {
   const [checkins, questionnaires] = await Promise.all([
     supabase
       .from("daily_checkins")
-      .select("checkin_date, mood, sleep_hours")
+      .select("checkin_date, mood, sleep_hours, anxiety, medicine_taken, note")
       .eq("patient_id", id)
       .gte("checkin_date", from)
-      .lte("checkin_date", to),
+      .lte("checkin_date", to)
+      .order("checkin_date", { ascending: false }),
     supabase
       .from("questionnaires")
       .select("type, completed_at, total_score, item9_flag, answers")
@@ -77,6 +81,11 @@ async function PatientDetail({ params }: { params: Promise<{ id: string }> }) {
   const since = Date.parse(startOfDay(from));
   const recent = completed.filter((q) => Date.parse(q.completed_at) >= since);
 
+  const anxiety: TrendPoint[] = days.map((date) => ({
+    date,
+    value: byDate.get(date)?.anxiety ?? null,
+  }));
+
   // Fixed rule, never AI: any PHQ-9 item 9 above 0 is flagged.
   const flagged = recent.findLast((q) => q.item9_flag);
   const maxSleep = Math.max(12, ...sleep.map((p) => Math.ceil(p.value ?? 0)));
@@ -93,6 +102,8 @@ async function PatientDetail({ params }: { params: Promise<{ id: string }> }) {
         </h1>
         <p className="text-muted">Last {DAYS} days</p>
       </div>
+
+      <AutoRefresh />
 
       {flagged && (
         <p
@@ -111,6 +122,10 @@ async function PatientDetail({ params }: { params: Promise<{ id: string }> }) {
           {questionnaires.error &&
             " Questionnaire results and the item 9 flag are unavailable."}
         </p>
+      )}
+
+      {!checkins.error && (
+        <LatestCheckin checkin={checkins.data[0]} today={to} />
       )}
 
       <TrendChart
@@ -132,6 +147,16 @@ async function PatientDetail({ params }: { params: Promise<{ id: string }> }) {
         yTicks={Array.from({ length: sleepTop / 4 + 1 }, (_, i) => i * 4)}
         unit=" h"
       />
+      <TrendChart
+        title="Anxiety"
+        description="Daily check-in, 1 (calm) to 10 (very anxious)"
+        data={anxiety}
+        from={from}
+        to={to}
+        yDomain={[0, 10]}
+        yTicks={[0, 2, 4, 6, 8, 10]}
+      />
+      {!checkins.error && <CheckinHistory rows={checkins.data} />}
       {!questionnaires.error &&
         (Object.keys(SCORE_CHARTS) as QuestionnaireType[]).map((type) => {
           const { max, bands } = SCORE_CHARTS[type];
