@@ -1,7 +1,6 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { logout } from "@/app/actions/auth";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { HomeFallback } from "@/components/profile-home";
 import { requireRole } from "@/lib/auth";
@@ -61,7 +60,7 @@ async function PatientList() {
           </h1>
           <p className="text-muted">Your patients</p>
         </div>
-        <form action={logout}>
+        <form action="/logout" method="post">
           <button
             type="submit"
             className="h-11 rounded-full border border-primary px-6 text-sm font-medium text-primary transition-colors hover:bg-primary/10"

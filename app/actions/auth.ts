@@ -115,9 +115,3 @@ export async function demoLogin(
 
   redirect(homeFor(role));
 }
-
-export async function logout() {
-  const supabase = await createClient();
-  await supabase.auth.signOut();
-  redirect("/login");
-}

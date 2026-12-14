@@ -1,4 +1,3 @@
-import { logout } from "@/app/actions/auth";
 import { requireRole } from "@/lib/auth";
 import type { Role } from "@/lib/roles";
 import { CrisisLine } from "@/components/crisis-line";
@@ -29,7 +28,7 @@ export async function ProfileHome({
           <p className="text-muted">{blurb}</p>
         </div>
         {children}
-        <form action={logout}>
+        <form action="/logout" method="post">
           <button
             type="submit"
             className="h-12 rounded-full border border-primary px-8 font-medium text-primary transition-colors hover:bg-primary/10"
