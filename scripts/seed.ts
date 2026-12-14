@@ -93,16 +93,21 @@ const clamp = (n: number, min: number, max: number) =>
 async function seedCheckins(patientId: string, index: number) {
   const today = todayInAppTz();
   const rows = [];
-  // Starts at yesterday, so "today" stays free to try the check-in form.
-  for (let ago = 1; ago < 90; ago++) {
-    if ((ago + index * 3) % 11 === 0) continue; // a few missed days
+  // The first patient (Asha) is filled in up to today. The others start at
+  // yesterday, so "today" stays free to try the check-in form.
+  for (let ago = index === 0 ? 0 : 1; ago < 90; ago++) {
+    const date = addDays(today, -ago);
+    // A few missed days, tied to the calendar date so that running this again
+    // later doesn't fill the earlier gaps.
+    const dayNumber = Date.parse(date) / 86_400_000;
+    if (ago > 0 && (dayNumber + index * 3) % 11 === 0) continue;
     const progress = (90 - ago) / 90;
     const trend = [3 * progress, 1.5, -3 * progress][index];
     const wobble = Math.sin(ago * 1.7 + index) + Math.sin(ago / 5);
     const mood = clamp(Math.round([4, 5, 7][index] + trend + wobble), 1, 10);
     rows.push({
       patient_id: patientId,
-      checkin_date: addDays(today, -ago),
+      checkin_date: date,
       mood,
       sleep_hours: clamp(Math.round((4 + mood * 0.4 + Math.sin(ago)) * 2) / 2, 0, 24),
       anxiety: clamp(11 - mood, 1, 10),
@@ -115,6 +120,40 @@ async function seedCheckins(patientId: string, index: number) {
     ignoreDuplicates: true,
   });
   if (error) throw error;
+
+  if (index === 0) await seedNotes(patientId);
+}
+
+/** Invented notes, as [days ago, text]. */
+const NOTES: [number, string][] = [
+  [0, "Slept through the night. Feeling steadier today."],
+  [3, "Went for a short walk in the evening."],
+  [8, "Busy day at work, a bit tense."],
+  [19, "Missed lunch and felt low in the afternoon."],
+  [34, "Spoke to my sister, that helped."],
+  [52, "Woke up twice. Worrying about deadlines."],
+  [76, "Hard to get out of bed this morning."],
+];
+
+async function seedNotes(patientId: string) {
+  // Dates move with "today", so only add notes to a patient who has none.
+  const { count, error } = await supabase
+    .from("daily_checkins")
+    .select("id", { count: "exact", head: true })
+    .eq("patient_id", patientId)
+    .not("note", "is", null);
+  if (error) throw error;
+  if (count) return;
+
+  const today = todayInAppTz();
+  for (const [ago, note] of NOTES) {
+    const { error: updateError } = await supabase
+      .from("daily_checkins")
+      .update({ note })
+      .eq("patient_id", patientId)
+      .eq("checkin_date", addDays(today, -ago));
+    if (updateError) throw updateError;
+  }
 }
 
 // Answers every 2 weeks for about 3 months, oldest first, slowly improving.
