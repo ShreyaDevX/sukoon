@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { CareTeam } from "@/components/care-team";
+import { NextAppointment } from "@/components/patient/next-appointment";
 import { CheckinCard } from "@/components/checkin-card";
 import { PatientQuestionnaires } from "@/components/patient-questionnaires";
 import { HomeFallback, ProfileHome } from "@/components/profile-home";
@@ -16,6 +17,9 @@ export default function PatientPage() {
       >
         <CareTeam />
         <CheckinCard />
+        <Suspense>
+          <NextAppointment />
+        </Suspense>
         {/* Its own boundary, so the rest of home doesn't wait for it. */}
         <Suspense>
           <PatientQuestionnaires />

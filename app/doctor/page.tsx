@@ -2,11 +2,12 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AutoRefresh } from "@/components/auto-refresh";
+import { AppointmentsToday } from "@/components/doctor/appointments-today";
 import { Item9Alert } from "@/components/doctor/item9-alert";
 import { HomeFallback } from "@/components/profile-home";
 import { requireRole } from "@/lib/auth";
 import { needsReview, phq9Rise } from "@/lib/alerts";
-import { addDays, todayInAppTz } from "@/lib/dates";
+import { addDays, dayInAppTz, startOfDay, todayInAppTz } from "@/lib/dates";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Dashboard · Sukoon" };
@@ -26,7 +27,7 @@ async function PatientList() {
   const since = addDays(today, -89);
 
   // RLS limits these to this doctor's own code and linked patients.
-  const [invite, patients, checkins, flags] = await Promise.all([
+  const [invite, patients, checkins, flags, appointments] = await Promise.all([
     supabase.from("invite_codes").select("code").maybeSingle(),
     supabase
       .from("profiles")
@@ -46,6 +47,13 @@ async function PatientList() {
       )
       .eq("type", "PHQ9")
       .not("completed_at", "is", null),
+    // Today and the next two weeks, in India time.
+    supabase
+      .from("appointments")
+      .select("id, patient_id, starts_at, ends_at, status, note")
+      .gte("starts_at", startOfDay(today))
+      .lt("starts_at", startOfDay(addDays(today, 15)))
+      .order("starts_at"),
   ]);
 
   const lastCheckin = new Map<string, string>();
@@ -68,6 +76,14 @@ async function PatientList() {
       return rise ? [[patientId, rise] as const] : [];
     }),
   );
+  const appointmentRows = appointments.data ?? [];
+  const todaysAppointments = appointmentRows.filter(
+    (a) => dayInAppTz(a.starts_at) === today,
+  );
+  const upcomingAppointments = appointmentRows.filter(
+    (a) => dayInAppTz(a.starts_at) > today && a.status === "booked",
+  );
+
   // Most urgent first: unreviewed item 9, then a score rise, then by name.
   const rank = (id: string) => (needsReviewIds.has(id) ? 0 : rises.has(id) ? 1 : 2);
   const sortedPatients = [...(patients.data ?? [])].sort(
@@ -118,6 +134,13 @@ async function PatientList() {
           }))}
         />
       )}
+
+      <AppointmentsToday
+        today={todaysAppointments}
+        upcoming={upcomingAppointments}
+        nameOf={nameOf}
+        failed={!!appointments.error}
+      />
 
       <section className="rounded-2xl bg-primary/10 px-5 py-4">
         <h2 className="text-sm text-muted">Your invite code</h2>

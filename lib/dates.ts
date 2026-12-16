@@ -35,3 +35,47 @@ export function formatDay(timestamp: string) {
 export function startOfDay(date: string) {
   return `${date}T00:00:00+05:30`;
 }
+
+const dateOnly = /^\d{4}-\d{2}-\d{2}$/;
+
+/** "Thu 17 Dec" for a timestamp or a YYYY-MM-DD date, in India time. */
+export function formatWeekday(value: string) {
+  const at = dateOnly.test(value) ? startOfDay(value) : value;
+  return new Date(at).toLocaleDateString("en-IN", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    timeZone: APP_TIME_ZONE,
+  });
+}
+
+/** "11:00 am" for a timestamp, in India time. */
+export function formatTime(timestamp: string) {
+  return new Date(timestamp).toLocaleTimeString("en-IN", {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+    timeZone: APP_TIME_ZONE,
+  });
+}
+
+/** "Thu 17 Dec, 11:00 am" for a timestamp, in India time. */
+export function formatDateTime(timestamp: string) {
+  return `${formatWeekday(timestamp)}, ${formatTime(timestamp)}`;
+}
+
+/** "10:00 am" for a database time such as "10:00:00" (already India time). */
+export function formatClock(time: string) {
+  const [h, m] = time.split(":").map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`;
+}
+
+/** Whether a timestamp is now or already past. */
+export function hasStarted(timestamp: string) {
+  return Date.parse(timestamp) <= Date.now();
+}
+
+/** The current moment as an ISO timestamp, for "from now on" queries. */
+export function nowIso() {
+  return new Date().toISOString();
+}
