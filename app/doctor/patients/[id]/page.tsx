@@ -7,8 +7,10 @@ import { CheckinHistory } from "@/components/doctor/checkin-history";
 import { LatestCheckin } from "@/components/doctor/latest-checkin";
 import { QuestionnairePanel } from "@/components/doctor/questionnaire-panel";
 import { TrendChart, type TrendPoint } from "@/components/doctor/trend-chart";
+import { Item9Alert } from "@/components/doctor/item9-alert";
 import { HomeFallback } from "@/components/profile-home";
 import { requireRole } from "@/lib/auth";
+import { needsReview, phq9Rise } from "@/lib/alerts";
 import { addDays, dayInAppTz, startOfDay, todayInAppTz } from "@/lib/dates";
 import {
   QUESTIONNAIRES,
@@ -32,7 +34,7 @@ export default function PatientDetailPage({
 }
 
 async function PatientDetail({ params }: { params: Promise<{ id: string }> }) {
-  await requireRole("psychiatrist");
+  const me = await requireRole("psychiatrist");
   const { id } = await params;
 
   // RLS returns a row only if this patient is linked to the signed-in doctor.
@@ -62,7 +64,7 @@ async function PatientDetail({ params }: { params: Promise<{ id: string }> }) {
         supabase
           .from("questionnaires")
           .select(
-            "id, type, assigned_at, completed_at, total_score, severity, item9_flag, answers",
+            "id, type, assigned_at, completed_at, total_score, severity, item9_flag, answers, reviewed_by, reviewed_at",
           )
           .eq("patient_id", id),
         supabase
@@ -100,8 +102,13 @@ async function PatientDetail({ params }: { params: Promise<{ id: string }> }) {
     value: byDate.get(date)?.anxiety ?? null,
   }));
 
-  // Fixed rule, never AI: any PHQ-9 item 9 above 0 is flagged.
-  const flagged = recent.findLast((q) => q.item9_flag);
+  // Fixed rules, never AI. An item 9 result stays flagged until reviewed, with
+  // no 90-day cutoff; a PHQ-9 total up 5 or more since the last is flagged too.
+  const phq9 = completed.filter((q) => q.type === "PHQ9");
+  const unreviewed = phq9
+    .filter(needsReview)
+    .sort((a, b) => b.completed_at.localeCompare(a.completed_at));
+  const rise = phq9Rise(phq9);
   const maxSleep = Math.max(12, ...sleep.map((p) => Math.ceil(p.value ?? 0)));
   const sleepTop = Math.ceil(maxSleep / 4) * 4;
 
@@ -119,14 +126,24 @@ async function PatientDetail({ params }: { params: Promise<{ id: string }> }) {
 
       <AutoRefresh />
 
-      {flagged && (
+      <Item9Alert
+        items={unreviewed.map((q) => ({
+          id: q.id,
+          patientId: id,
+          patientName: patient.full_name || "Unnamed patient",
+          completedAt: q.completed_at,
+          answer: q.answers[8],
+        }))}
+      />
+
+      {rise && (
         <p
           role="status"
           className="rounded-2xl border-2 border-amber-600 px-4 py-3"
         >
-          <span aria-hidden>⚠ </span>
-          <strong>PHQ-9 item 9 flag:</strong> thoughts of self-harm scored{" "}
-          {flagged.answers[8]} of 3 on {dayInAppTz(flagged.completed_at)}.
+          <span aria-hidden>↑ </span>
+          <strong>PHQ-9 score rose by {rise.delta}</strong> since the last one (
+          {rise.from} to {rise.to}).
         </p>
       )}
 
@@ -143,6 +160,7 @@ async function PatientDetail({ params }: { params: Promise<{ id: string }> }) {
         rows={questionnaires.data ?? []}
         schedules={schedules.data ?? []}
         loadFailed={!!questionnaires.error}
+        reviewers={{ [me.userId]: me.fullName ?? "you" }}
       />
 
       {!checkins.error && (

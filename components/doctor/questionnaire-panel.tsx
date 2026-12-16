@@ -11,6 +11,8 @@ export type QuestionnaireRow = {
   total_score: number | null;
   severity: string | null;
   item9_flag: boolean;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
 };
 
 const nameOf = (type: string) =>
@@ -22,11 +24,14 @@ export function QuestionnairePanel({
   rows,
   schedules,
   loadFailed,
+  reviewers,
 }: {
   patientId: string;
   rows: QuestionnaireRow[];
   schedules: { type: string; next_due: string }[];
   loadFailed: boolean;
+  /** Names of psychiatrists who may have reviewed a result, by id. */
+  reviewers: Record<string, string>;
 }) {
   const pending = rows
     .filter((r) => !r.completed_at)
@@ -119,7 +124,14 @@ export function QuestionnairePanel({
                         <td className="py-2">
                           {r.total_score} · {r.severity}
                           {r.item9_flag && (
-                            <span className="ml-2 font-semibold">⚠ item 9</span>
+                            <span className="ml-2 font-semibold">
+                              {r.reviewed_at
+                                ? `⚠ item 9, reviewed by ${
+                                    (r.reviewed_by && reviewers[r.reviewed_by]) ||
+                                    "a psychiatrist"
+                                  } on ${formatDay(r.reviewed_at)}`
+                                : "⚠ item 9, not reviewed"}
+                            </span>
                           )}
                         </td>
                       </tr>

@@ -2,9 +2,11 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AutoRefresh } from "@/components/auto-refresh";
+import { Item9Alert } from "@/components/doctor/item9-alert";
 import { HomeFallback } from "@/components/profile-home";
 import { requireRole } from "@/lib/auth";
-import { addDays, startOfDay, todayInAppTz } from "@/lib/dates";
+import { needsReview, phq9Rise } from "@/lib/alerts";
+import { addDays, todayInAppTz } from "@/lib/dates";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Dashboard · Sukoon" };
@@ -36,11 +38,14 @@ async function PatientList() {
       .select("patient_id, checkin_date")
       .gte("checkin_date", since)
       .order("checkin_date", { ascending: false }),
+    // Every completed PHQ-9, however old: an unreviewed flag must not expire.
     supabase
       .from("questionnaires")
-      .select("patient_id")
-      .eq("item9_flag", true)
-      .gte("completed_at", startOfDay(since)),
+      .select(
+        "id, patient_id, completed_at, total_score, item9_flag, answers, reviewed_at",
+      )
+      .eq("type", "PHQ9")
+      .not("completed_at", "is", null),
   ]);
 
   const lastCheckin = new Map<string, string>();
@@ -49,7 +54,27 @@ async function PatientList() {
       lastCheckin.set(c.patient_id, c.checkin_date);
     }
   }
-  const flagged = new Set(flags.data?.map((f) => f.patient_id));
+
+  // Fixed rules, never AI.
+  const phq9ByPatient = Map.groupBy(flags.data ?? [], (r) => r.patient_id);
+  const nameOf = new Map(patients.data?.map((p) => [p.id, p.full_name]));
+  const unreviewed = (flags.data ?? [])
+    .filter(needsReview)
+    .sort((a, b) => b.completed_at.localeCompare(a.completed_at));
+  const needsReviewIds = new Set(unreviewed.map((r) => r.patient_id));
+  const rises = new Map(
+    [...phq9ByPatient].flatMap(([patientId, rows]) => {
+      const rise = phq9Rise(rows);
+      return rise ? [[patientId, rise] as const] : [];
+    }),
+  );
+  // Most urgent first: unreviewed item 9, then a score rise, then by name.
+  const rank = (id: string) => (needsReviewIds.has(id) ? 0 : rises.has(id) ? 1 : 2);
+  const sortedPatients = [...(patients.data ?? [])].sort(
+    (a, b) =>
+      rank(a.id) - rank(b.id) ||
+      (a.full_name ?? "").localeCompare(b.full_name ?? ""),
+  );
 
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-6 py-8">
@@ -72,6 +97,28 @@ async function PatientList() {
 
       <AutoRefresh />
 
+      {flags.error ? (
+        <p
+          role="alert"
+          className="rounded-2xl border-2 border-red-600 bg-red-50 px-5 py-4 text-red-950 dark:border-red-400 dark:bg-red-950 dark:text-red-50"
+        >
+          <span aria-hidden>⚠ </span>
+          <strong>PHQ-9 alerts couldn&apos;t be checked.</strong> Open each
+          patient&apos;s page to see their results until this is fixed.
+        </p>
+      ) : (
+        <Item9Alert
+          linkToPatient
+          items={unreviewed.map((r) => ({
+            id: r.id,
+            patientId: r.patient_id,
+            patientName: nameOf.get(r.patient_id) || "Unnamed patient",
+            completedAt: r.completed_at,
+            answer: r.answers[8],
+          }))}
+        />
+      )}
+
       <section className="rounded-2xl bg-primary/10 px-5 py-4">
         <h2 className="text-sm text-muted">Your invite code</h2>
         {invite.data ? (
@@ -88,19 +135,13 @@ async function PatientList() {
         )}
       </section>
 
-      {flags.error && (
-        <p className="rounded-2xl bg-primary/10 px-4 py-3 text-sm">
-          PHQ-9 flags are unavailable right now.
-        </p>
-      )}
-
       {patients.error ? (
         <p className="text-muted">We couldn&apos;t load your patients.</p>
-      ) : patients.data.length === 0 ? (
+      ) : sortedPatients.length === 0 ? (
         <p className="text-muted">No patients are linked to you yet.</p>
       ) : (
         <ul className="flex flex-col gap-3">
-          {patients.data.map((p) => (
+          {sortedPatients.map((p) => (
             <li key={p.id}>
               <Link
                 href={`/doctor/patients/${p.id}`}
@@ -118,11 +159,18 @@ async function PatientList() {
                         : "No check-ins in 90 days"}
                   </span>
                 </span>
-                {flagged.has(p.id) && (
-                  <span className="rounded-full border-2 border-amber-600 px-3 py-1 text-sm font-medium">
-                    ⚠ PHQ-9 item 9
-                  </span>
-                )}
+                <span className="flex flex-col items-end gap-1 text-sm font-medium">
+                  {needsReviewIds.has(p.id) && (
+                    <span className="rounded-full border-2 border-red-600 bg-red-50 px-3 py-1 text-red-950 dark:border-red-400 dark:bg-red-950 dark:text-red-50">
+                      <span aria-hidden>⚠ </span>Item 9: review
+                    </span>
+                  )}
+                  {rises.has(p.id) && (
+                    <span className="rounded-full border-2 border-amber-600 px-3 py-1">
+                      <span aria-hidden>↑ </span>PHQ-9 up {rises.get(p.id)!.delta}
+                    </span>
+                  )}
+                </span>
               </Link>
             </li>
           ))}
