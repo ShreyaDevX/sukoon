@@ -44,7 +44,7 @@ async function PatientDetail({ params }: { params: Promise<{ id: string }> }) {
   const to = todayInAppTz();
   const from = addDays(to, -(DAYS - 1));
 
-  const [{ data: patient }, checkins, medications, { questionnaires, schedules }] =
+  const [{ data: patient }, checkins, medications, prescriptions, { questionnaires, schedules }] =
     await Promise.all([
     supabase
       .from("profiles")
@@ -65,6 +65,11 @@ async function PatientDetail({ params }: { params: Promise<{ id: string }> }) {
         "id, name, dose, frequency, timing, instructions, start_date, end_date, status, stop_reason",
       )
       .eq("patient_id", id),
+    supabase
+      .from("prescriptions")
+      .select("id, issued_at, follow_up_date, medicines")
+      .eq("patient_id", id)
+      .order("issued_at", { ascending: false }),
     // Create any repeat that has fallen due first, so the lists include it.
     supabase.rpc("assign_due_questionnaires").then(async () => {
       const [questionnaires, schedules] = await Promise.all([
@@ -174,6 +179,9 @@ async function PatientDetail({ params }: { params: Promise<{ id: string }> }) {
         patientId={id}
         rows={medications.data ?? []}
         loadFailed={!!medications.error}
+        prescriptions={prescriptions.data ?? []}
+        prescriptionsFailed={!!prescriptions.error}
+        today={to}
       />
 
       {!checkins.error && (

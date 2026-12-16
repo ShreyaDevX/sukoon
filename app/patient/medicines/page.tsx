@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CrisisLine } from "@/components/crisis-line";
+import { PrescriptionList } from "@/components/prescription-list";
 import { HomeFallback } from "@/components/profile-home";
 import { requireRole } from "@/lib/auth";
 import { formatDay } from "@/lib/dates";
@@ -31,10 +32,16 @@ async function MedicinesContent() {
   await requireRole("patient");
   // RLS returns only the signed-in patient's own medicines.
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("medications")
-    .select("id, name, dose, frequency, timing, instructions, start_date, end_date, status, stop_reason")
-    .order("name");
+  const [{ data, error }, prescriptions] = await Promise.all([
+    supabase
+      .from("medications")
+      .select("id, name, dose, frequency, timing, instructions, start_date, end_date, status, stop_reason")
+      .order("name"),
+    supabase
+      .from("prescriptions")
+      .select("id, issued_at, follow_up_date, medicines")
+      .order("issued_at", { ascending: false }),
+  ]);
 
   const rows: Medication[] = data ?? [];
   const active = rows.filter((m) => m.status === "active");
@@ -123,6 +130,18 @@ async function MedicinesContent() {
               </ul>
             </details>
           )}
+
+          <section className="flex flex-col gap-2">
+            <h2 className="text-lg font-semibold">Prescriptions</h2>
+            {prescriptions.error ? (
+              <p className="text-sm">Your prescriptions couldn&apos;t be loaded.</p>
+            ) : (
+              <PrescriptionList
+                rows={prescriptions.data ?? []}
+                emptyText="No prescriptions yet."
+              />
+            )}
+          </section>
         </>
       )}
 

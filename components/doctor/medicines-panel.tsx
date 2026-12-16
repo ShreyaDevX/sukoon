@@ -1,16 +1,25 @@
+import { IssuePrescription } from "@/components/doctor/issue-prescription";
 import { MedicineActions, PrescribeMedicine } from "@/components/doctor/medicine-forms";
+import { PrescriptionList } from "@/components/prescription-list";
 import { formatDay } from "@/lib/dates";
 import { describeTiming, type Medication } from "@/lib/medications";
+import type { PrescriptionRow } from "@/lib/prescriptions";
 
 /** Active medicines, the way to prescribe, and the history folded away. */
 export function MedicinesPanel({
   patientId,
   rows,
   loadFailed,
+  prescriptions,
+  prescriptionsFailed,
+  today,
 }: {
   patientId: string;
   rows: Medication[];
   loadFailed: boolean;
+  prescriptions: PrescriptionRow[];
+  prescriptionsFailed: boolean;
+  today: string;
 }) {
   const active = rows
     .filter((m) => m.status === "active")
@@ -30,7 +39,10 @@ export function MedicinesPanel({
         </p>
       ) : (
         <>
-          <PrescribeMedicine patientId={patientId} />
+          <div className="flex flex-col gap-3">
+            <PrescribeMedicine patientId={patientId} />
+            <IssuePrescription patientId={patientId} active={active} today={today} />
+          </div>
 
           {active.length === 0 ? (
             <p className="text-sm text-muted">No active medicines.</p>
@@ -82,6 +94,15 @@ export function MedicinesPanel({
               </ul>
             </details>
           )}
+
+          <div>
+            <h3 className="font-semibold">Prescriptions</h3>
+            {prescriptionsFailed ? (
+              <p className="text-sm">Prescriptions couldn&apos;t be loaded.</p>
+            ) : (
+              <PrescriptionList rows={prescriptions} emptyText="None issued yet." />
+            )}
+          </div>
         </>
       )}
     </section>
