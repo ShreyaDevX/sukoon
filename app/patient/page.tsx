@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { CareTeam } from "@/components/care-team";
+import { MedicinesCard } from "@/components/patient/medicines-card";
 import { NextAppointment } from "@/components/patient/next-appointment";
 import { CheckinCard } from "@/components/checkin-card";
 import { PatientQuestionnaires } from "@/components/patient-questionnaires";
@@ -19,6 +20,9 @@ export default function PatientPage() {
         <CheckinCard />
         <Suspense>
           <NextAppointment />
+        </Suspense>
+        <Suspense>
+          <MedicinesCard />
         </Suspense>
         {/* Its own boundary, so the rest of home doesn't wait for it. */}
         <Suspense>
