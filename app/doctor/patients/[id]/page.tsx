@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { CheckinHistory } from "@/components/doctor/checkin-history";
 import { LatestCheckin } from "@/components/doctor/latest-checkin";
+import { MedicinesPanel } from "@/components/doctor/medicines-panel";
 import { QuestionnairePanel } from "@/components/doctor/questionnaire-panel";
 import { TrendChart, type TrendPoint } from "@/components/doctor/trend-chart";
 import { Item9Alert } from "@/components/doctor/item9-alert";
@@ -43,7 +44,7 @@ async function PatientDetail({ params }: { params: Promise<{ id: string }> }) {
   const to = todayInAppTz();
   const from = addDays(to, -(DAYS - 1));
 
-  const [{ data: patient }, checkins, { questionnaires, schedules }] =
+  const [{ data: patient }, checkins, medications, { questionnaires, schedules }] =
     await Promise.all([
     supabase
       .from("profiles")
@@ -58,6 +59,12 @@ async function PatientDetail({ params }: { params: Promise<{ id: string }> }) {
       .gte("checkin_date", from)
       .lte("checkin_date", to)
       .order("checkin_date", { ascending: false }),
+    supabase
+      .from("medications")
+      .select(
+        "id, name, dose, frequency, timing, instructions, start_date, end_date, status, stop_reason",
+      )
+      .eq("patient_id", id),
     // Create any repeat that has fallen due first, so the lists include it.
     supabase.rpc("assign_due_questionnaires").then(async () => {
       const [questionnaires, schedules] = await Promise.all([
@@ -161,6 +168,12 @@ async function PatientDetail({ params }: { params: Promise<{ id: string }> }) {
         schedules={schedules.data ?? []}
         loadFailed={!!questionnaires.error}
         reviewers={{ [me.userId]: me.fullName ?? "you" }}
+      />
+
+      <MedicinesPanel
+        patientId={id}
+        rows={medications.data ?? []}
+        loadFailed={!!medications.error}
       />
 
       {!checkins.error && (

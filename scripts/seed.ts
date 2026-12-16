@@ -208,6 +208,56 @@ async function seedQuestionnaires(
   if (error) throw error;
 }
 
+// 1-2 medicines each, as [name, dose, frequency, timing, instructions, started
+// N days ago, stopped N days ago (or null), stop reason]. Asha's sertraline is
+// a dose change about 6 weeks ago: the 25 mg entry stops the day the 50 mg one
+// starts, so the history shows both.
+type SeedMedicine = [string, string, string, string[], string | null, number, number | null, string | null];
+const MEDICINES: SeedMedicine[][] = [
+  [
+    ["Sertraline", "25 mg", "once daily", ["morning"], "after food", 84, 42, "Dose changed to 50 mg"],
+    ["Sertraline", "50 mg", "once daily", ["morning"], "after food", 42, null, null],
+    ["Melatonin", "3 mg", "once daily", ["night"], "30 minutes before bed", 60, null, null],
+  ],
+  [["Escitalopram", "10 mg", "once daily", ["morning"], "after food", 75, null, null]],
+  [
+    ["Fluoxetine", "20 mg", "once daily", ["morning"], "after food", 70, null, null],
+    ["Clonazepam", "0.25 mg", "once daily", ["night"], "only as prescribed", 30, null, null],
+  ],
+];
+
+async function seedMedications(patientId: string, doctorId: string, index: number) {
+  const today = todayInAppTz();
+  const { data: existing, error } = await supabase
+    .from("medications")
+    .select("id")
+    .eq("patient_id", patientId);
+  if (error) throw error;
+  const have = new Set(existing.map((m) => m.id));
+
+  for (const [i, m] of MEDICINES[index].entries()) {
+    const [name, dose, frequency, timing, instructions, startedAgo, stoppedAgo, reason] = m;
+    const id = seedId(`${patientId}:medication:${i}`);
+    if (have.has(id)) continue;
+    const { error: insertError } = await supabase.from("medications").insert({
+      id,
+      patient_id: patientId,
+      psychiatrist_id: doctorId,
+      name,
+      dose,
+      frequency,
+      timing,
+      instructions,
+      start_date: addDays(today, -startedAgo),
+      status: stoppedAgo === null ? "active" : "stopped",
+      end_date: stoppedAgo === null ? null : addDays(today, -stoppedAgo),
+      stop_reason: reason,
+    });
+    // 23505: this medicine is already active for the patient (added by hand).
+    if (insertError && insertError.code !== "23505") throw insertError;
+  }
+}
+
 async function main() {
   console.log("Seeding demo accounts…");
 
@@ -229,6 +279,17 @@ async function main() {
     await seedQuestionnaires(id, doctorId, index);
   }
   console.log("  history check-ins, PHQ-9 and GAD-7 results");
+
+  try {
+    for (const [index, id] of patientIds.entries()) {
+      await seedMedications(id, doctorId, index);
+    }
+    console.log("  medicines, including one dose change");
+  } catch (e) {
+    // The table comes from a migration the user applies by hand.
+    if ((e as { code?: string }).code !== "PGRST205") throw e;
+    console.log("  skipped medicines: apply supabase/migrations/20261218000000_medications.sql first");
+  }
 
   console.log("Done.");
 }
