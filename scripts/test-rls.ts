@@ -109,13 +109,27 @@ async function main() {
     );
   }
   {
+    // The exact count doesn't matter: other patients may be linked too. What
+    // matters is that every link visible is the psychiatrist's own, and that
+    // the three demo patients are among them.
     const { data, error } = await doctor.client
       .from("care_links")
-      .select("patient_id");
+      .select("psychiatrist_id, patient_id");
+    const links = data ?? [];
+    const linked = new Set(links.map((l) => l.patient_id));
+    const missing = [patient1, patient2, patient3]
+      .filter((_, i) => !linked.has([p1, p2, p3][i].id))
+      .map((p) => p.fullName);
+    const foreign = links.filter((l) => l.psychiatrist_id !== doctor.id).length;
     check(
-      "can see their 3 care links",
-      !error && data?.length === 3,
-      error?.message ?? `${data?.length} link(s)`,
+      "only sees their own care links, including the 3 demo patients",
+      !error && links.length > 0 && foreign === 0 && missing.length === 0,
+      error?.message ??
+        (foreign > 0
+          ? `${foreign} link(s) belong to someone else`
+          : missing.length > 0
+            ? `missing: ${missing.join(", ")}`
+            : `${links.length} link(s), all theirs`),
     );
   }
 
