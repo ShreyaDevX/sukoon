@@ -1,6 +1,7 @@
 // Checks Row Level Security from the point of view of real signed-in users.
-// Read-only. Uses the public anon key (never the service role), so what you
-// see here is exactly what a browser could do.
+// Uses the public anon key (never the service role), so what you see here is
+// exactly what a browser could do. It changes nothing lasting: the one row it
+// adds (a fake push subscription for Rohan) is removed again at the end.
 //
 //   npm run test:rls       (run `npm run seed` first)
 //
@@ -89,6 +90,116 @@ async function main() {
         [...expected].every((id) => ids.has(id)),
       error?.message ?? `${data?.length} profile(s) visible`,
     );
+  }
+
+  // Push subscriptions. Rohan adds a fake one with his own login (the app
+  // does the same), so there is something real to try to read. It is removed
+  // at the end, even if a check fails.
+  const fakeEndpoint = `https://rls-test.invalid/${crypto.randomUUID()}`;
+  const added = await p2.client.from("push_subscriptions").insert({
+    user_id: p2.id,
+    endpoint: fakeEndpoint,
+    p256dh: "rls-test-key",
+    auth: "rls-test-secret",
+    device_label: "RLS test",
+  });
+  try {
+    if (added.error) {
+      check(
+        "(setup) can add a push subscription for patient 2",
+        false,
+        `${added.error.message}. Apply the push_subscriptions migration first.`,
+      );
+    } else {
+      // The columns are named because the secret keys can't be read back.
+      const own = await p2.client
+        .from("push_subscriptions")
+        .select("id")
+        .eq("endpoint", fakeEndpoint);
+      check(
+        `(setup) ${patient2.fullName} can see their own subscription`,
+        !own.error && own.data?.length === 1,
+        own.error?.message ?? `${own.data?.length} row(s)`,
+      );
+
+      const byEndpoint = await p1.client
+        .from("push_subscriptions")
+        .select("id")
+        .eq("endpoint", fakeEndpoint);
+      check(
+        `cannot read ${patient2.fullName}'s push subscription`,
+        !byEndpoint.error && byEndpoint.data?.length === 0,
+        byEndpoint.error?.message ?? `${byEndpoint.data?.length} row(s) returned`,
+      );
+
+      const all = await p1.client.from("push_subscriptions").select("user_id");
+      check(
+        "sees no push subscriptions that aren't their own",
+        !all.error && all.data?.every((r) => r.user_id === p1.id) === true,
+        all.error?.message ?? `${all.data?.length} row(s) visible`,
+      );
+
+      const deleted = await p1.client
+        .from("push_subscriptions")
+        .delete()
+        .eq("endpoint", fakeEndpoint)
+        .select("id");
+      const still = await p2.client
+        .from("push_subscriptions")
+        .select("id")
+        .eq("endpoint", fakeEndpoint);
+      check(
+        `cannot delete ${patient2.fullName}'s push subscription`,
+        !deleted.error && deleted.data?.length === 0 && still.data?.length === 1,
+        deleted.error?.message ?? `${deleted.data?.length} deleted`,
+      );
+
+      const forged = await p1.client.from("push_subscriptions").insert({
+        user_id: p2.id,
+        endpoint: `${fakeEndpoint}-forged`,
+        p256dh: "x",
+        auth: "x",
+      });
+      check(
+        `cannot add a push subscription for ${patient2.fullName}`,
+        !!forged.error,
+        forged.error?.message ?? "it was added",
+      );
+      if (!forged.error) {
+        await p2.client
+          .from("push_subscriptions")
+          .delete()
+          .eq("endpoint", `${fakeEndpoint}-forged`);
+      }
+
+      const keys = await p2.client
+        .from("push_subscriptions")
+        .select("p256dh, auth")
+        .eq("endpoint", fakeEndpoint);
+      check(
+        "the secret keys can't be read back, even by their owner",
+        !!keys.error,
+        keys.error?.message ?? "they were returned",
+      );
+
+      const viaDoctor = await doctor.client
+        .from("push_subscriptions")
+        .select("id")
+        .eq("endpoint", fakeEndpoint);
+      check(
+        `the psychiatrist cannot read ${patient2.fullName}'s push subscription`,
+        !viaDoctor.error && viaDoctor.data?.length === 0,
+        viaDoctor.error?.message ?? `${viaDoctor.data?.length} row(s) returned`,
+      );
+    }
+  } finally {
+    const cleanup = await p2.client
+      .from("push_subscriptions")
+      .delete()
+      .like("endpoint", `${fakeEndpoint}%`);
+    if (cleanup.error) {
+      console.log(`Could not remove the test subscription: ${cleanup.error.message}`);
+    }
   }
 
   console.log(`\nAs ${DEMO_DOCTOR.fullName} (psychiatrist)`);
