@@ -2,6 +2,7 @@
 
 import { requireRole } from "@/lib/auth";
 import { sendPush } from "@/lib/push";
+import { PUSH_LINKS } from "@/lib/push-links";
 import { isPushEndpoint, isPushKey } from "@/lib/push-utils";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -90,7 +91,7 @@ export async function sendTestNotification(): Promise<TestResult> {
   const result = await sendPush(userId, {
     title: "Sukoon",
     body: "Reminders are working. You can turn them off in Settings.",
-    url: "/patient/settings",
+    url: PUSH_LINKS.settings,
   });
   if (!result.configured) return "not_configured";
   if (result.total === 0) return "none";

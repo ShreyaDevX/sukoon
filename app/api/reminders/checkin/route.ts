@@ -1,12 +1,13 @@
 import { fetchAll, runReminder } from "@/lib/reminders";
 import { todayInAppTz } from "@/lib/dates";
+import { PUSH_LINKS } from "@/lib/push-links";
 
 /** POST: remind patients who haven't done today's check-in (India time). */
 export async function POST(request: Request) {
   return runReminder(
     request,
     "checkin",
-    { body: "Time for your daily check-in 🌿", url: "/patient/checkin" },
+    { body: "Time for your daily check-in 🌿", url: PUSH_LINKS.checkin },
     async (admin) => {
       const today = todayInAppTz();
       const [patients, done] = await Promise.all([

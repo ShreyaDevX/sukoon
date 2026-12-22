@@ -29,13 +29,14 @@ export function isPushEndpoint(value: unknown): value is string {
   );
 }
 
-/** A path on this site, or "/". Stops a notification opening another website. */
+/** A path on this site, or the patient home. Stops a notification opening another website. */
 export function safeAppPath(value: unknown) {
-  if (typeof value !== "string") return "/";
+  const fallback = "/patient";
+  if (typeof value !== "string") return fallback;
   if (!value.startsWith("/") || value.startsWith("//") || value.includes("\\")) {
-    return "/";
+    return fallback;
   }
-  return value.length <= 500 ? value : "/";
+  return value.length <= 500 ? value : fallback;
 }
 
 /** The keys a browser gives with a subscription: URL-safe base64 text. */

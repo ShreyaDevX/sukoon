@@ -1,4 +1,5 @@
-import { fetchAll, runReminder, type Candidate } from "@/lib/reminders";
+import { fetchAll, runReminder } from "@/lib/reminders";
+import { PUSH_LINKS } from "@/lib/push-links";
 
 const TWO_DAYS = 2 * 24 * 60 * 60 * 1000;
 
@@ -9,35 +10,23 @@ export async function POST(request: Request) {
     "questionnaires",
     {
       body: "Your psychiatrist asked you to fill in a short questionnaire",
-      url: "/patient",
+      // The waiting questionnaires are listed on the patient home page. A link
+      // to one questionnaire could point at one that has since been completed.
+      url: PUSH_LINKS.questionnaires,
     },
     async (admin) => {
       const cutoff = new Date(Date.now() - TWO_DAYS).toISOString();
-      const rows = await fetchAll<{ id: string; patient_id: string; assigned_at: string }>(
-        (from, to) =>
-          admin
-            .from("questionnaires")
-            .select("id, patient_id, assigned_at")
-            .is("completed_at", null)
-            .lte("assigned_at", cutoff)
-            .order("assigned_at")
-            .order("id")
-            .range(from, to),
+      const rows = await fetchAll<{ id: string; patient_id: string }>((from, to) =>
+        admin
+          .from("questionnaires")
+          .select("id, patient_id")
+          .is("completed_at", null)
+          .lte("assigned_at", cutoff)
+          .order("id")
+          .range(from, to),
       );
-      // One reminder per patient. With a single waiting questionnaire it opens
-      // that one; with several, the home page, which lists them all.
-      const waiting = new Map<string, { first: string; count: number }>();
-      for (const r of rows) {
-        const seen = waiting.get(r.patient_id);
-        if (seen) seen.count++;
-        else waiting.set(r.patient_id, { first: r.id, count: 1 });
-      }
-      return [...waiting].map(
-        ([userId, { first, count }]): Candidate => ({
-          userId,
-          url: count === 1 ? `/patient/questionnaires/${first}` : "/patient",
-        }),
-      );
+      // One reminder per patient, however many are waiting.
+      return [...new Set(rows.map((r) => r.patient_id))].map((userId) => ({ userId }));
     },
   );
 }

@@ -1,12 +1,13 @@
 import { fetchAll, runReminder, type Candidate } from "@/lib/reminders";
 import { addDays, formatTime, startOfDay, todayInAppTz } from "@/lib/dates";
+import { PUSH_LINKS } from "@/lib/push-links";
 
 /** POST: remind patients who have a booked appointment tomorrow (India time). */
 export async function POST(request: Request) {
   return runReminder(
     request,
     "appointments",
-    { body: "You have an appointment tomorrow", url: "/patient/appointments" },
+    { body: "You have an appointment tomorrow", url: PUSH_LINKS.appointments },
     async (admin) => {
       const tomorrow = addDays(todayInAppTz(), 1);
       const rows = await fetchAll<{ patient_id: string; starts_at: string }>((from, to) =>

@@ -2,6 +2,7 @@
 import { defaultCache } from "@serwist/turbopack/worker";
 import type { PrecacheEntry, SerwistGlobalConfig } from "serwist";
 import { NetworkOnly, Serwist } from "serwist";
+import { openNotificationTarget } from "../lib/notification-target";
 
 declare global {
   interface WorkerGlobalScope extends SerwistGlobalConfig {
@@ -42,15 +43,6 @@ serwist.addEventListeners();
 // whose pushes show nothing, so a notification is always shown, even if the
 // message can't be read.
 
-/** A path on this site, or "/". Mirrors safeAppPath in lib/push-utils.ts. */
-function safePath(value: unknown) {
-  if (typeof value !== "string") return "/";
-  if (!value.startsWith("/") || value.startsWith("//") || value.includes("\\")) {
-    return "/";
-  }
-  return value.length <= 500 ? value : "/";
-}
-
 self.addEventListener("push", (event) => {
   let message: { title?: unknown; body?: unknown; url?: unknown } = {};
   try {
@@ -66,29 +58,20 @@ self.addEventListener("push", (event) => {
       body,
       icon: "/icons/icon-192.png",
       badge: "/icons/icon-192.png",
-      data: { url: safePath(message.url) },
+      data: { url: typeof message.url === "string" ? message.url : "" },
     }),
   );
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const target = safePath((event.notification.data as { url?: unknown } | null)?.url);
-
+  // Opens the link as a full address on this site (the patient home if there is
+  // none, or it points elsewhere), reusing an open Sukoon window if there is one.
   event.waitUntil(
-    (async () => {
-      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      for (const client of windows) {
-        if (new URL(client.url).origin !== self.location.origin) continue;
-        try {
-          await client.focus();
-          await client.navigate(target);
-          return;
-        } catch {
-          // This window can't be navigated; open a new one instead.
-        }
-      }
-      await self.clients.openWindow(target);
-    })(),
+    openNotificationTarget(
+      self.clients,
+      self.location.origin,
+      (event.notification.data as { url?: unknown } | null)?.url,
+    ),
   );
 });
