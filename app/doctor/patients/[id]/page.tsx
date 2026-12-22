@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AutoRefresh } from "@/components/auto-refresh";
+import { AiSummaryPanel } from "@/components/doctor/ai-summary-panel";
 import { CheckinHistory } from "@/components/doctor/checkin-history";
 import { LatestCheckin } from "@/components/doctor/latest-checkin";
 import { MedicinesPanel } from "@/components/doctor/medicines-panel";
@@ -11,6 +12,7 @@ import { TrendChart, type TrendPoint } from "@/components/doctor/trend-chart";
 import { Item9Alert } from "@/components/doctor/item9-alert";
 import { HomeFallback } from "@/components/profile-home";
 import { requireRole } from "@/lib/auth";
+import { SUMMARY_COLUMNS, type SummaryRow } from "@/lib/ai-summary";
 import { needsReview, phq9Rise } from "@/lib/alerts";
 import { addDays, dayInAppTz, startOfDay, todayInAppTz } from "@/lib/dates";
 import {
@@ -23,6 +25,10 @@ import { createClient } from "@/lib/supabase/server";
 export const metadata: Metadata = { title: "Patient · Sukoon" };
 
 const DAYS = 90;
+
+// Writing an AI summary happens in a server action on this page and can take
+// up to a minute.
+export const maxDuration = 60;
 
 export default function PatientDetailPage({
   params,
@@ -44,8 +50,15 @@ async function PatientDetail({ params }: { params: Promise<{ id: string }> }) {
   const to = todayInAppTz();
   const from = addDays(to, -(DAYS - 1));
 
-  const [{ data: patient }, checkins, medications, prescriptions, { questionnaires, schedules }] =
-    await Promise.all([
+  const [
+    { data: patient },
+    checkins,
+    medications,
+    prescriptions,
+    latestSummary,
+    summariesToday,
+    { questionnaires, schedules },
+  ] = await Promise.all([
     supabase
       .from("profiles")
       .select("full_name")
@@ -70,6 +83,19 @@ async function PatientDetail({ params }: { params: Promise<{ id: string }> }) {
       .select("id, issued_at, follow_up_date, medicines")
       .eq("patient_id", id)
       .order("issued_at", { ascending: false }),
+    // RLS: only this psychiatrist's own summaries are visible, and no one else's.
+    supabase
+      .from("ai_summaries")
+      .select(SUMMARY_COLUMNS)
+      .eq("patient_id", id)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    supabase
+      .from("ai_summaries")
+      .select("id", { count: "exact", head: true })
+      .eq("psychiatrist_id", me.userId)
+      .gte("created_at", startOfDay(to)),
     // Create any repeat that has fallen due first, so the lists include it.
     supabase.rpc("assign_due_questionnaires").then(async () => {
       const [questionnaires, schedules] = await Promise.all([
@@ -166,6 +192,14 @@ async function PatientDetail({ params }: { params: Promise<{ id: string }> }) {
             " Questionnaire results and the item 9 flag are unavailable."}
         </p>
       )}
+
+      <AiSummaryPanel
+        key={latestSummary.data?.id ?? "none"}
+        patientId={id}
+        initial={(latestSummary.data as SummaryRow | null) ?? null}
+        usedToday={summariesToday.count ?? 0}
+        loadFailed={!!latestSummary.error}
+      />
 
       <QuestionnairePanel
         patientId={id}
